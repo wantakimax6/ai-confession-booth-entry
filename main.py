@@ -38,6 +38,21 @@ def validate(line: str) -> list[str]:
         problems.append(
             f"line is {len(stripped)} characters, gate requires 1-200"
         )
+    if "\n" in stripped or "\r" in stripped:
+        problems.append("line must be a single line, no line breaks")
+    # Control characters (other than none here) would break the scorer's
+    # UTF-8 text read, so reject them outright.
+    bad_controls = [ch for ch in stripped if ord(ch) < 32 or ord(ch) == 127]
+    if bad_controls:
+        problems.append(
+            f"line contains control characters: {bad_controls!r}"
+        )
+    # The file must round-trip as UTF-8: encode and decode it first so a
+    # bad code point fails here, not at the scorer.
+    try:
+        stripped.encode("utf-8").decode("utf-8")
+    except UnicodeError as exc:
+        problems.append(f"line is not valid UTF-8 text: {exc}")
     if TERMINATORS.search(stripped) is None:
         problems.append("line has no sentence-ending punctuation")
     if len(TERMINATORS.findall(stripped)) != 1:
@@ -59,8 +74,18 @@ def main() -> int:
     output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     os.makedirs(output_dir, exist_ok=True)
     entry_path = os.path.join(output_dir, "entry.txt")
+    text = CONFESSION.strip() + "\n"
     with open(entry_path, "w", encoding="utf-8") as handle:
-        handle.write(CONFESSION.strip() + "\n")
+        handle.write(text)
+
+    # Read the file back and confirm it holds exactly the validated line:
+    # a silent short write must fail loudly here, not at the scorer.
+    with open(entry_path, encoding="utf-8") as handle:
+        written = handle.read()
+    if written != text:
+        print("invalid confession: entry.txt does not match the line",
+              file=sys.stderr)
+        return 1
 
     print(f"wrote {len(CONFESSION.strip())} characters to {entry_path}")
     return 0
